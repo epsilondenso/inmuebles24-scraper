@@ -192,17 +192,38 @@ La pestaña **Sólo scraping** hace los pasos 1 y 2 sin capturas ni cruce (el eq
 **Requisitos:** [Docker Desktop](https://www.docker.com/products/docker-desktop/) instalado (con WSL 2, la opción
 por defecto del instalador). No hace falta Python ni Chrome: van dentro del contenedor.
 
-1. Copia la carpeta del proyecto (con `Inmuebles24Cruce.exe` en la raíz, junto a `docker-compose.yml`).
+1. Copia la carpeta del proyecto (con `Inmuebles24Cruce.exe` en la raíz, junto a `docker-compose.yml`) **sin la
+   carpeta `.git`** (si la copias, bórrala en la copia: con `.git` no hay actualización automática). Así la máquina
+   empieza con tus listas (`urls_publicaciones.txt`, `search_urls.txt`, `search_list.txt`).
 2. Doble clic en **`Inmuebles24Cruce.exe`**. El lanzador:
    - verifica Docker y abre Docker Desktop si no está corriendo (lo encuentra aunque se haya instalado sólo para
      el usuario actual o el PATH aún no se haya actualizado);
+   - **actualiza el código desde GitHub** si hay una versión nueva en `main` (ver abajo);
    - construye y levanta el contenedor (`docker compose up -d --build`; **la primera vez tarda varios minutos**,
      las siguientes segundos);
    - abre la app en el navegador: <http://localhost:8501>.
 3. Para apagar la app, presiona **Enter** en la ventana del lanzador. Si cierras la ventana, la app sigue
    corriendo en segundo plano (se vuelve a abrir en <http://localhost:8501> o con el `.exe`).
 
-**Generar el `.exe`** (una vez, en una máquina con Python; queda en la raíz del proyecto):
+**Actualización automática** ([`launcher/actualizador.py`](launcher/actualizador.py)): al abrirse, el `.exe` pregunta
+a GitHub el último commit de `main` de `epsilondenso/inmuebles24-scraper` (repositorio público: no hace falta token
+ni git). Si es distinto del instalado, lo descarga y lo copia sobre la carpeta; después `docker compose up --build`
+reconstruye la imagen con el código nuevo. Para publicar un cambio en todas las máquinas basta con hacer push a
+`main`.
+
+- **No se tocan**: las listas de cada máquina (`urls_publicaciones.txt`, `search_urls.txt`, `search_list.txt`;
+  sólo se crean si faltan), las corridas, la caché, `.env` ni los inventarios.
+- Se borran los archivos que se quitaron del repo. La versión instalada queda en `.actualizacion.json`.
+- Si hay una corrida en curso, pregunta antes de actualizar (reconstruir el contenedor la interrumpe; se puede
+  retomar).
+- Sin internet o si GitHub falla, sigue con la versión instalada y lo reintenta la próxima vez.
+- **El propio `.exe` también se actualiza** si en `main` hay uno nuevo (se aparta el que está corriendo como
+  `.old`); el nuevo se usa a partir de la siguiente vez. Por eso, si cambias `launcher/`, recompila el `.exe` y
+  súbelo junto con el código.
+- En la carpeta de desarrollo (con `.git`) no se actualiza: ahí se usa `git pull`. Para probar otra rama sin
+  fusionarla, define la variable de entorno `INMUEBLES24_RAMA` antes de abrir el `.exe`.
+
+**Generar el `.exe`** (en una máquina con Python; queda en la raíz del proyecto):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File launcher\build_exe.ps1
@@ -336,7 +357,8 @@ imagen; por eso las capturas aceptan el aviso de cookies si aparece (si no, tapa
 ├── urls_publicaciones.txt   # Portales (una URL por línea; local, fuera de git)
 ├── search_urls.txt, search_list.txt   # Búsquedas de "Sólo scraping" y sus nombres (también los usa run2.sh)
 ├── launcher/
-│   ├── lanzador.py          # Docker → contenedor → abre la app
+│   ├── lanzador.py          # Docker → actualización → contenedor → abre la app
+│   ├── actualizador.py      # Descarga la última versión de main desde GitHub
 │   └── build_exe.ps1        # Compila el lanzador con PyInstaller
 ├── unificado/
 │   ├── app.py               # App de Streamlit

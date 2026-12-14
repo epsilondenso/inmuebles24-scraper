@@ -5,11 +5,15 @@ del proyecto (junto a ``docker-compose.yml``). Sólo usa la biblioteca estándar
 
 Pasos:
 1. Verifica que Docker esté instalado; si Docker Desktop no está corriendo, lo abre y espera.
-2. ``docker compose up -d --build`` (la primera vez construye la imagen: varios minutos).
-3. Espera a que la app responda y abre http://localhost:8501.
-4. Al presionar Enter detiene el contenedor (cerrar la ventana lo deja corriendo).
+2. Actualiza el código desde GitHub si hay una versión nueva (``launcher/actualizador.py``). No lo hace en una
+   carpeta con ``.git`` (desarrollo: ahí se usa git pull).
+3. ``docker compose up -d --build`` (la primera vez construye la imagen: varios minutos; después de una
+   actualización reconstruye sólo lo que cambió).
+4. Espera a que la app responda y abre http://localhost:8501.
+5. Al presionar Enter detiene el contenedor (cerrar la ventana lo deja corriendo).
 """
 
+import json
 import os
 import shutil
 import subprocess
@@ -18,6 +22,8 @@ import time
 import urllib.request
 import webbrowser
 from pathlib import Path
+
+import actualizador
 
 URL_APP = "http://localhost:8501"
 URL_SALUD = f"{URL_APP}/_stcore/health"
@@ -33,6 +39,9 @@ ESPERA_APP_S = 300
 
 # Listas que monta docker-compose.yml (se editan sin reconstruir la imagen)
 LISTAS = ("urls_publicaciones.txt", "search_urls.txt", "search_list.txt")
+# Fases de una corrida que corre (unificado/corrida.py); las demás son finales
+FASES_ACTIVAS = {"iniciando", "inventarios", "descubrimiento", "anuncios"}
+EXE = "Inmuebles24Cruce.exe"
 
 
 def carpeta_proyecto() -> Path:
@@ -122,10 +131,60 @@ def asegurar_listas(proyecto: Path) -> None:
             print(f"Se creó {lista} vacío (una entrada por línea; edítalo para agregar las tuyas).")
 
 
+def corrida_en_curso(proyecto: Path) -> bool:
+    """El contenedor está corriendo y alguna corrida no ha terminado (reconstruirlo la interrumpiría)."""
+    ps = subprocess.run([DOCKER, "compose", "ps", "-q", "--status", "running"], cwd=proyecto,
+                        capture_output=True, text=True)
+    if not ps.stdout.strip():
+        return False
+    for archivo in (proyecto / "output" / "unificado" / "corridas").glob("*/estado.json"):
+        try:
+            if json.loads(archivo.read_text(encoding="utf-8")).get("fase") in FASES_ACTIVAS:
+                return True
+        except (OSError, ValueError):
+            continue
+    return False
+
+
+def actualizar(proyecto: Path) -> None:
+    """Trae la última versión del código de GitHub. Cualquier falla deja la versión instalada."""
+    if (proyecto / ".git").exists():
+        print("Carpeta con .git (desarrollo): no se actualiza sola; usa git pull. Para activar la "
+              "actualización automática en esta copia, borra su carpeta .git.\n")
+        return
+    print(f"Buscando actualizaciones ({actualizador.REPO}, rama {actualizador.RAMA})...")
+    try:
+        sha = actualizador.pendiente(proyecto)
+    except Exception as exc:  # sin internet, GitHub caído, límite de la API...
+        print(f"No se pudo consultar GitHub ({exc}); se usa la versión instalada.\n")
+        return
+    if not sha:
+        print("El código está al día.\n")
+        return
+    if corrida_en_curso(proyecto):
+        respuesta = input("Hay una versión nueva, pero también una corrida en curso: actualizar reinicia el "
+                          "contenedor y la interrumpe (se puede retomar después). ¿Actualizar ahora? [s/N] ")
+        if respuesta.strip().lower() not in ("s", "si", "sí"):
+            print("Se actualizará la próxima vez que abras el programa.\n")
+            return
+    print(f"Descargando la versión {sha[:7]}...")
+    try:
+        cambiados = actualizador.aplicar(proyecto, sha)
+    except Exception as exc:
+        print(f"No se pudo actualizar ({exc}); se usa la versión instalada y se reintentará la próxima vez.\n")
+        return
+    print(f"Actualizado a {sha[:7]} ({len(cambiados)} archivo(s) cambiado(s)).")
+    if EXE in cambiados:
+        print("El lanzador también se actualizó: los cambios en él aplican la próxima vez que lo abras.")
+    print()
+
+
 def main() -> None:
     print("=== Inmuebles24 · Scraper + cruce ===\n")
     proyecto = carpeta_proyecto()
+    actualizador.limpiar_viejos(proyecto)
     asegurar_docker()
+    actualizar(proyecto)
     asegurar_listas(proyecto)
 
     # docker-compose.yml monta la carpeta del usuario para guardar los resultados (por defecto en el Escritorio)

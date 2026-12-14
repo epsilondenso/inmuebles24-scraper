@@ -20,3 +20,5 @@ cruce_i24_inmov/cache/
 # Se monta desde la carpeta del proyecto (docker-compose.yml)
 urls_publicaciones.txt
 cruce_i24_inmov/notebooks/
+.actualizacion.json
+*.old
