@@ -60,13 +60,22 @@ OUTPUT_COLUMNS = [
 
 
 class Storage:
-    def __init__(self, output_dir: str = "output") -> None:
+    def __init__(
+        self,
+        output_dir: str = "output",
+        urls_name: Optional[str] = None,
+        details_name: Optional[str] = None,
+        details_csv_name: Optional[str] = None,
+        checkpoint_name: Optional[str] = None,
+    ) -> None:
+        """File names default to config.yaml `output`; pass them to keep several
+        independent storages (e.g. one per portal in the unified pipeline)."""
         self.output_dir = Path(output_dir)
         self.output_dir.mkdir(parents=True, exist_ok=True)
-        self.urls_path = self.output_dir / urls_file
-        self.details_path = self.output_dir / properties_excel
-        self.details_csv_path = self.output_dir / properties_csv
-        self.checkpoint_path = self.output_dir / checkpoint
+        self.urls_path = self.output_dir / (urls_name or urls_file)
+        self.details_path = self.output_dir / (details_name or properties_excel)
+        self.details_csv_path = self.output_dir / (details_csv_name or properties_csv)
+        self.checkpoint_path = self.output_dir / (checkpoint_name or checkpoint)
         self._seen_urls: set[str] = set()
         self._seen_ids: set[str] = set()
         self._replace_on_next_write = False

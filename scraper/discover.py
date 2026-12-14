@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import re
 import time
-from typing import Any
+from typing import Any, Callable
 
 from scraper.browser import BrowserSession, CloudflareBlockedError
 from scraper.parsers import build_listing_page_url, extract_listing_urls
@@ -18,8 +18,14 @@ def discover_urls(
     config: dict[str, Any],
     storage: Storage,
     listing_types: list[str] | None = None,
+    should_stop: Callable[[], bool] | None = None,
 ) -> int:
-    """Crawl search pages and append unique property URLs. Returns count of new URLs."""
+    """Crawl search pages and append unique property URLs. Returns count of new URLs.
+
+    should_stop is checked before each page; when it returns True the crawl ends
+    early and the checkpoint keeps the last page done, so a later call resumes.
+    When every page has been crawled the checkpoint gets discover_done=True.
+    """
     listing_types = ["sale"]#listing_types or ["sale", "rent"]
     checkpoint = storage.load_checkpoint()
     pages_done = checkpoint.get("listing_pages_done", {})
@@ -36,6 +42,9 @@ def discover_urls(
         while True:
             if max_pages and page > max_pages:
                 break
+            if should_stop and should_stop():
+                logger.info("[%s] Discovery stopped before page %s", listing_type, page)
+                return new_count
 
             url = build_listing_page_url(base, page, pattern)
             logger.info("[%s] Listing page %s: %s", listing_type, page, url)
@@ -63,6 +72,7 @@ def discover_urls(
             storage.save_checkpoint({"listing_pages_done": pages_done, "phase": "discover"})
             page += 1
 
+    storage.save_checkpoint({"listing_pages_done": pages_done, "discover_done": True})
     return new_count
 
 

@@ -1,0 +1,19 @@
+# Lo que no entra en la imagen de Docker
+.git
+**/.git
+.env
+.env.local
+output/
+capturas_test/
+**/__pycache__/
+**/*.pyc
+venv/
+.venv/
+build/
+dist/
+*.exe
+*.spec
+*.log
+output_discover.txt
+cruce_i24_inmov/data/
+cruce_i24_inmov/notebooks/

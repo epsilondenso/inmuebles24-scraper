@@ -161,3 +161,171 @@ This tool is for educational and portfolio purposes. Respect [Inmuebles24](https
 ## License
 
 [MIT](LICENSE)
+
+---
+
+## Flujo unificado: scraper + cruce de inventarios (app local)
+
+Une este scraper con el proyecto de cruce ([`cruce_i24_inmov/`](cruce_i24_inmov/README.md)) para
+encontrar **propiedades publicadas en portales de Inmuebles24 que no están en los inventarios internos**, sin
+mover archivos a mano. Se usa desde una app local de Streamlit que corre dentro de Docker y se abre con un `.exe`.
+
+### Qué hace
+
+Para cada portal (página de inmobiliaria) de [`urls_publicaciones.txt`](urls_publicaciones.txt):
+
+| Paso | Qué ocurre | Código reutilizado |
+|------|-----------|--------------------|
+| **1. Descubrimiento** | Recorre las páginas del portal y junta los enlaces de todos sus anuncios (o hasta el límite). | `scraper/discover.py` |
+| **2. Por anuncio** | Abre el anuncio **una sola vez** y: extrae sus datos, toma la captura y lo cruza contra los inventarios. Guarda una fila en el CSV del portal. | `scraper/parsers.py`, `scraper/screenshots.py`, `cruce` (`Cruzador`) |
+| **3. Repite** | Sigue con el siguiente anuncio hasta terminar la lista. | |
+
+Antes del paso 1 se preparan los inventarios (detección de columnas y geocodificación con Nominatim, como en el
+proyecto de cruce). Todo se puede **detener en cualquier momento y retomar** desde donde se quedó.
+
+### Ejecutar en otra máquina (Windows)
+
+**Requisitos:** [Docker Desktop](https://www.docker.com/products/docker-desktop/) instalado (con WSL 2, la opción
+por defecto del instalador). No hace falta Python ni Chrome: van dentro del contenedor.
+
+1. Copia la carpeta del proyecto (con `Inmuebles24Cruce.exe` en la raíz, junto a `docker-compose.yml`).
+2. Doble clic en **`Inmuebles24Cruce.exe`**. El lanzador:
+   - verifica Docker y abre Docker Desktop si no está corriendo (lo encuentra aunque se haya instalado sólo para
+     el usuario actual o el PATH aún no se haya actualizado);
+   - construye y levanta el contenedor (`docker compose up -d --build`; **la primera vez tarda varios minutos**,
+     las siguientes segundos);
+   - abre la app en el navegador: <http://localhost:8501>.
+3. Para apagar la app, presiona **Enter** en la ventana del lanzador. Si cierras la ventana, la app sigue
+   corriendo en segundo plano (se vuelve a abrir en <http://localhost:8501> o con el `.exe`).
+
+**Generar el `.exe`** (una vez, en una máquina con Python; queda en la raíz del proyecto):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File launcher\build_exe.ps1
+```
+
+**Sin `.exe`** (cualquier sistema con Docker):
+
+```bash
+docker compose up -d --build     # abre http://localhost:8501
+docker compose stop              # apagar
+```
+
+**Sin Docker** (desarrollo; requiere Python 3.10+ y Chrome):
+
+```bash
+pip install -r requirements-unificado.txt
+streamlit run unificado/app.py
+```
+
+### Uso de la app
+
+- **Nueva corrida**
+  - *Portales a scrapear*: uno o ambos (salen de `urls_publicaciones.txt`; para agregar un portal, agrega su URL en
+    una línea nueva — no hace falta reconstruir la imagen).
+  - *Límite de anuncios por portal*: `0` = todos los disponibles.
+  - *Inventarios*: uno o más CSV/Excel. Las columnas `#`, `ID PROP`/`Folio`, `Calle`, `Colonia`, `Municipio`,
+    `Estado` (y `lat`/`lon` si existen) se detectan sin importar mayúsculas ni acentos; la URL de Google Maps se
+    busca en cualquier columna, igual que en el cruce original. Se guarda una copia en la corrida.
+- **Avance**: barra total y una por portal (enlaces descubiertos, procesados, en inventario, fallidos) y el log
+  en vivo. La página se actualiza sola cada 2 s.
+- **⏹ Detener**: termina el anuncio en curso, guarda y se detiene. **Forzar detención** cierra el proceso y el
+  navegador de inmediato (el anuncio en curso se repite al retomar).
+- **Retomar / ver corridas**: elige una corrida, ajusta los límites si quieres (p. ej. pasar de una prueba de 10 a
+  todos) y pulsa *Retomar*. Se saltan los anuncios que ya están en el CSV y se reintentan los fallidos. Aquí también
+  se ve el resultado, el log y se descargan los CSV.
+
+Sólo corre una corrida a la vez (comparten el navegador).
+
+### Resultados
+
+En `output/unificado/corridas/<AAAAMMDD_HHMMSS>/` (dentro de la carpeta del proyecto, también con Docker):
+
+```
+corrida.json                 Parámetros: portales, límites, inventarios
+estado.json                  Avance (lo lee la app)
+corrida.log                  Log completo, incluidos los errores que detienen el proceso
+inventarios/                 Copia de los inventarios subidos
+<portal>/                    p. ej. inmobiliaria-ejemplo_123456789
+  cruce_<portal>.csv         Una fila por anuncio
+  capturas/0001_<listing_id>.png
+  urls.jsonl, checkpoint.json  Enlaces descubiertos y avance (para retomar)
+```
+
+Columnas de `cruce_<portal>.csv` (UTF-8 con BOM, se abre bien en Excel):
+
+| Columnas | Origen |
+|---|---|
+| `fila` | Número del anuncio en el portal (orden de descubrimiento). Las capturas empiezan con este número: la fila `12` es `capturas/0012_<listing_id>.png`. |
+| `url` … `source_page` | Datos del anuncio, mismas columnas que el scraper (`OUTPUT_COLUMNS`). |
+| `en_inventario` | `Sí`/`No`, justo después de `location`, como en el cruce original. |
+| `inv_regla` … `inv_distancia_m` | Detalle de la coincidencia (ver [README del cruce](cruce_i24_inmov/README.md#columnas-de-salida)). |
+| `captura` | Ruta de la captura relativa a la carpeta del portal. |
+| `captura_recortada` | `Sí` si se recortó en "Cód. Inmuebles24 / Cómo evitar fraudes"; `No` si se guardó la página completa porque no se encontró la marca. |
+
+> **No dejes el CSV abierto en Excel mientras corre**: Windows bloquea el archivo. El proceso reintenta durante un
+> minuto y, si sigue bloqueado, se detiene con un error en el log (se puede retomar).
+
+### Log y errores
+
+- Cada corrida escribe `corrida.log` (visible en la app y descargable).
+- Un anuncio que falla se registra con su traza y se salta; se reintenta al retomar.
+- La corrida **se detiene con error** (fase *Detenida por un error*, mensaje en la app y traza en el log) si:
+  Cloudflare bloquea `max_consecutive_blocks` veces seguidas (espera 60 s entre intentos), fallan
+  `max_consecutive_errors` anuncios seguidos, no se puede escribir el CSV, o hay un error inesperado
+  (p. ej. un inventario sin el formato esperado). En todos los casos se puede retomar.
+
+### Configuración
+
+Sección `unificado` de [`config.yaml`](config.yaml) (no la tocan `run2.sh` ni `main.py`):
+
+| Clave | Uso |
+|---|---|
+| `portals_file` | Archivo con las URLs de los portales (`urls_publicaciones.txt`). |
+| `runs_directory` | Carpeta de las corridas. Con Docker debe quedar dentro de `output/unificado/` (volumen montado). |
+| `cache_directory` | Caché de Nominatim. La primera vez se copia `cruce_i24_inmov/cache/nominatim.json`. |
+| `max_listing_pages` | Páginas máximas por portal (`null` = todas). |
+| `listing_pages_per_session`, `details_per_session` | Reinicio del navegador (anti-bot), como en el scraper. |
+| `max_consecutive_blocks`, `max_consecutive_errors` | Cuándo detener la corrida (ver *Log y errores*). |
+
+El ritmo de las peticiones (`REQUEST_DELAY_MIN/MAX`, `CF_MANUAL_WAIT_SEC`) se toma de `.env` sin Docker, y de las
+variables `ENV` del [`Dockerfile`](Dockerfile) con Docker. En Docker, Chromium corre con ventana dentro de una
+pantalla virtual (Xvfb, arrancada por [`docker/entrypoint.sh`](docker/entrypoint.sh)), porque Cloudflare bloquea más
+a los navegadores headless. El perfil del navegador vive dentro del contenedor y se reinicia al reconstruir la
+imagen; por eso las capturas aceptan el aviso de cookies si aparece (si no, tapa el precio).
+
+### Estructura
+
+```
+├── Inmuebles24Cruce.exe     # Lanzador (se genera con launcher/build_exe.ps1)
+├── Dockerfile, docker-compose.yml, .dockerignore
+├── docker/entrypoint.sh     # Arranque del contenedor: Xvfb + Streamlit
+├── requirements-unificado.txt
+├── urls_publicaciones.txt   # Portales (una URL por línea)
+├── launcher/
+│   ├── lanzador.py          # Docker → contenedor → abre la app
+│   └── build_exe.ps1        # Compila el lanzador con PyInstaller
+├── unificado/
+│   ├── app.py               # App de Streamlit
+│   ├── config.py            # Sección `unificado` de config.yaml y lista de portales
+│   ├── corrida.py           # Carpeta de corrida: parámetros, estado, bandera DETENER, proceso
+│   ├── inventarios.py       # Detección de columnas y armado del Cruzador
+│   ├── pipeline.py          # Descubrimiento + extracción/captura/cruce por anuncio, reanudable
+│   └── worker.py            # Proceso en segundo plano: python -m unificado.worker <corrida>
+├── scraper/screenshots.py   # Lógica de capturas (antes en scripts/screenshot_listings.py)
+└── cruce_i24_inmov/  # Proyecto de cruce (se importa desde src/)
+```
+
+Cambios a código existente para reutilizarlo: `Storage` acepta nombres de archivo propios (un almacenamiento por
+portal); `discover_urls` acepta `should_stop` y marca `discover_done` al terminar; `BrowserSession` lee
+`CHROME_PATH`/`CHROME_EXTRA_ARGS`; las capturas se movieron a `scraper/screenshots.py` (el script sigue igual); y
+`Cruzador.cruzar_uno` cruza un solo anuncio. Los comandos de `main.py`, `run2.sh` y `scripts/` funcionan como antes.
+
+### Limitaciones
+
+- Al retomar, un portal cuyo descubrimiento ya terminó no se vuelve a recorrer: para incluir anuncios nuevos,
+  inicia una **nueva corrida**.
+- La primera preparación de un inventario nuevo geocodifica con Nominatim a ~1 consulta/s (minutos); las
+  siguientes usan la caché.
+- Con Docker no hay una persona que resuelva un reto de Cloudflare a mano: si el sitio bloquea, la corrida espera,
+  reintenta y, si persiste, se detiene para retomarla más tarde.

@@ -47,3 +47,7 @@ Thumbs.db
 output_discover.txt
 scraper.log
 
+
+# Lanzador .exe (PyInstaller)
+build/
+*.spec

@@ -57,6 +57,11 @@ class BrowserSession:
         options.set_argument("--disable-blink-features=AutomationControlled")
         options.set_argument("--no-first-run")
         options.set_argument("--no-default-browser-check")
+        # Docker: Chromium lives in a fixed path and needs extra flags (--no-sandbox, ...)
+        if os.getenv("CHROME_PATH"):
+            options.set_browser_path(os.getenv("CHROME_PATH"))
+        for arg in os.getenv("CHROME_EXTRA_ARGS", "").split():
+            options.set_argument(arg)
         options.headless(self.headless)
         if self.proxy:
             options.set_proxy(self.proxy)

@@ -1,0 +1,17 @@
+# Flujo unificado scraper + cruce. Lo usa el lanzador (Inmuebles24Cruce.exe);
+# a mano: docker compose up -d --build  →  http://localhost:8501
+services:
+  app:
+    build: .
+    image: inmuebles24-cruce:latest
+    container_name: inmuebles24-cruce
+    ports:
+      - "8501:8501"
+    volumes:
+      # Resultados (CSV, capturas, logs) y caché de geocodificación quedan en la carpeta del proyecto
+      - ./output/unificado:/app/output/unificado
+      # Lista de portales: se puede editar sin reconstruir la imagen
+      - ./urls_publicaciones.txt:/app/urls_publicaciones.txt
+    init: true # recoge los procesos de Chromium que terminan (evita zombis)
+    shm_size: "1gb" # Chromium necesita más memoria compartida que los 64 MB por defecto
+    restart: "no"

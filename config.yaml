@@ -2,10 +2,10 @@
 
 search_urls:
   sale:
-    base: https://www.inmuebles24.com/inmobiliarias/inmobiliaria-ejemplo-2_987654321-inmuebles-ordenado-por-fechaonline-descendente.html
+    base: https://www.inmuebles24.com/inmueble-productivo-urbano-o-departamentos-o-terrenos-o-desarrollo-horizontal-vertical-o-locales-comerciales-en-venta-en-doctores-o-obrera-o-centro-ciudad-de-cuauhtemoc-o-vista-alegre-ciudad-de-cuauhtemoc-o-transito-o-paulino-navarro-o-esperanza-ciudad-de-cuauhtemoc-o-lorenzo-boturini-o-merced-balbuena-o-artes-graficas-o-sevilla-o-aaron-saenz-ordenado-por-fechaonline-descendente.html
     page_pattern: "{base}-pagina-{page}.html" # page 1 uses {base}.html
   rent:
-    base: https://www.inmuebles24.com/inmobiliarias/inmobiliaria-ejemplo-2_987654321-inmuebles-ordenado-por-fechaonline-descendente.html
+    base: https://www.inmuebles24.com/inmueble-productivo-urbano-o-departamentos-o-terrenos-o-desarrollo-horizontal-vertical-o-locales-comerciales-en-venta-en-doctores-o-obrera-o-centro-ciudad-de-cuauhtemoc-o-vista-alegre-ciudad-de-cuauhtemoc-o-transito-o-paulino-navarro-o-esperanza-ciudad-de-cuauhtemoc-o-lorenzo-boturini-o-merced-balbuena-o-artes-graficas-o-sevilla-o-aaron-saenz-ordenado-por-fechaonline-descendente.html
     page_pattern: "{base}-pagina-{page}.html"
 scraping:
   max_listing_pages: 50 # null = all pages until empty
@@ -14,7 +14,18 @@ scraping:
   details_per_session: 25 # restart browser every N detail pages
 output:
   directory: "output"
-  urls_file: "urls_ventas1.jsonl"
-  details_file: "ventas1.xlsx"
-  details_file_csv: "ventas1.csv"
-  checkpoint_file: "checkpoint_ventas1.json"
+  urls_file: "urls_properties.jsonl"
+  details_file: "properties.xlsx"
+  details_file_csv: "properties.csv"
+  checkpoint_file: "checkpoint_properties.json"
+# Flujo unificado scraper + cruce (unificado/, app de Streamlit)
+unificado:
+  portals_file: "urls_publicaciones.txt" # una URL de portal (inmobiliaria) por línea
+  runs_directory: "output/unificado/corridas" # una carpeta por corrida
+  cache_directory: "output/unificado/cache" # caché de Nominatim (geocodificación de inventarios)
+  page_pattern: "{base}-pagina-{page}.html"
+  max_listing_pages: null # null = todas las páginas del portal
+  listing_pages_per_session: 50 # reinicia el navegador cada N páginas de resultados
+  details_per_session: 25 # reinicia el navegador cada N anuncios
+  max_consecutive_blocks: 3 # bloqueos de Cloudflare seguidos antes de detener la corrida
+  max_consecutive_errors: 5 # errores seguidos (no Cloudflare) antes de detener la corrida
