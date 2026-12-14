@@ -3,7 +3,7 @@
 Control de la corrida (dentro de ``runs_directory``, para poder listarla y retomarla)::
 
     <AAAAMMDD_HHMMSS>/
-      corrida.json          Parámetros: portales, límites, inventarios, carpetas de salida
+      corrida.json          Parámetros: modo, portales (o búsquedas), límites, inventarios, carpetas de salida
       estado.json           Avance que escribe el worker (lo lee la app)
       corrida.log           Log del worker, incluidos los errores que lo detienen
       DETENER               Bandera: si existe, el worker termina tras el anuncio en curso
@@ -18,6 +18,9 @@ Resultados, en las carpetas elegidas en la app (por defecto
       datos_<slug>.csv      Datos extraídos de cada anuncio
     capturas/<slug>/<fila>_<listing_id>.png
     cruce/cruce_<slug>.csv  Datos + columnas del cruce + nombre de la captura
+
+En modo ``scraping`` (pestaña "Sólo scraping") no hay inventarios, capturas ni cruce: cada búsqueda sólo
+tiene su carpeta ``scraping/<slug>/`` (por defecto ``<Escritorio>/outputs_cruce_corrida_<...>/scraping``).
 """
 
 import json
@@ -38,6 +41,10 @@ ARCHIVO_PARAMETROS = "corrida.json"
 ARCHIVO_ESTADO = "estado.json"
 ARCHIVO_LOG = "corrida.log"
 BANDERA_DETENER = "DETENER"
+
+# Modos de corrida: scraping + captura + cruce por portal, o sólo scraping (discover + extract) por búsqueda
+MODO_CRUCE = "cruce"
+MODO_SCRAPING = "scraping"
 
 # Fases que escribe el worker en estado.json
 FASES_FINALES = {"terminado", "detenido", "error"}
@@ -65,15 +72,18 @@ class Corrida:
 
     @classmethod
     def nueva(cls, runs_directory: Path, portales: list[tuple[Portal, int | None]],
-              inventarios: list[tuple[str, bytes]], salidas: dict[str, str] | None = None) -> "Corrida":
-        """Crea la corrida. ``portales``: (portal, límite o None); ``inventarios``: (nombre, contenido);
-        ``salidas``: carpeta de ``scraping``/``capturas``/``cruce`` (vacía u omitida = por defecto).
+              inventarios: list[tuple[str, bytes]], salidas: dict[str, str] | None = None,
+              modo: str = MODO_CRUCE) -> "Corrida":
+        """Crea la corrida. ``portales``: (portal o búsqueda, límite o None); ``inventarios``: (nombre,
+        contenido); ``salidas``: carpeta de ``scraping``/``capturas``/``cruce`` (vacía u omitida = por defecto;
+        en modo ``scraping`` sólo se usa la de ``scraping``).
 
         Lanza ``ValueError`` si alguna carpeta de salida no se puede usar; en ese caso no crea nada.
         """
         corrida_id = datetime.now().strftime("%Y%m%d_%H%M%S")
         por_defecto = salidas_por_defecto(corrida_id)
-        salidas = {t: ((salidas or {}).get(t) or "").strip().strip('"') or por_defecto[t] for t in SUBCARPETAS}
+        tipos = SUBCARPETAS if modo == MODO_CRUCE else ("scraping",)
+        salidas = {t: ((salidas or {}).get(t) or "").strip().strip('"') or por_defecto[t] for t in tipos}
         for tipo, ruta in salidas.items():
             try:
                 a_local(ruta).mkdir(parents=True, exist_ok=True)
@@ -95,6 +105,7 @@ class Corrida:
         corrida.guardar_parametros({
             "id": corrida_id,
             "creada": datetime.now().isoformat(timespec="seconds"),
+            "modo": modo,
             "portales": [{"url": p.url, "slug": p.slug, "limite": lim} for p, lim in portales],
             "inventarios": rutas,
             "salidas": salidas,
@@ -114,6 +125,10 @@ class Corrida:
     @property
     def id(self) -> str:
         return self.dir.name
+
+    @property
+    def modo(self) -> str:
+        return self.parametros.get("modo", MODO_CRUCE)
 
     @property
     def log_path(self) -> Path:

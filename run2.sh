@@ -69,7 +69,7 @@ run() {
 
 # Evita finales de línea CRLF
 sed -i 's/\r$//' search_urls.txt
-sed -i 's/\r$//' states_list.txt
+sed -i 's/\r$//' search_list.txt
 
 while read -r URL && read -r NAME <&3
 do
@@ -92,6 +92,6 @@ do
 
     sleep $((RANDOM % 20 + 10))
 
-done < search_urls.txt 3< states_list.txt
+done < search_urls.txt 3< search_list.txt
 
 log "Proceso finalizado."  

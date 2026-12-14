@@ -17,8 +17,10 @@ services:
       - ${HOST_HOME:-${USERPROFILE:-${HOME}}}:/host_home
       # Control de las corridas (parámetros, estado, log) y caché de geocodificación, en la carpeta del proyecto
       - ./output/unificado:/app/output/unificado
-      # Lista de portales: se puede editar sin reconstruir la imagen
+      # Listas de portales y de búsquedas ("Sólo scraping"): se pueden editar sin reconstruir la imagen
       - ./urls_publicaciones.txt:/app/urls_publicaciones.txt
+      - ./search_urls.txt:/app/search_urls.txt
+      - ./search_list.txt:/app/search_list.txt
     init: true # recoge los procesos de Chromium que terminan (evita zombis)
     shm_size: "1gb" # Chromium necesita más memoria compartida que los 64 MB por defecto
     restart: "no"

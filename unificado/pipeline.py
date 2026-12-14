@@ -6,6 +6,9 @@ Todo es reanudable:
 * Cada anuncio terminado es una fila del CSV de datos (carpeta ``scraping``) y del CSV del cruce (carpeta
   ``cruce``); al retomar se saltan las URLs que ya están en el CSV del cruce.
 * Los anuncios que fallan se registran en el log y en ``checkpoint.json`` (``fallidos``) y se reintentan al retomar.
+
+En modo ``scraping`` (sin inventarios) cada portal es una búsqueda y por anuncio sólo se extraen los datos
+(sin captura ni cruce); al retomar se saltan las URLs que ya están en el CSV de datos.
 """
 
 import logging
@@ -28,7 +31,7 @@ from scraper.screenshots import capture_page
 from scraper.storage import OUTPUT_COLUMNS, Storage
 from unificado import ROOT
 from unificado.config import ConfigUnificado
-from unificado.corrida import Corrida
+from unificado.corrida import MODO_CRUCE, Corrida
 from unificado.inventarios import cargar_cruzador
 from unificado.rutas import a_host
 
@@ -99,10 +102,12 @@ class Pipeline:
 
     def ejecutar(self) -> int:
         """Corre todas las fases. Devuelve 0 si terminó o se detuvo a petición, 1 si hubo un error."""
-        log.info("=== Corrida %s: %d portal(es) ===", self.corrida.id, len(self.portales))
+        log.info("=== Corrida %s (%s): %d portal(es) ===", self.corrida.id, self.corrida.modo, len(self.portales))
         try:
-            self._actualizar("inventarios", "Preparando inventarios (la primera vez geocodifica con Nominatim)")
-            cruzador = self._cargar_inventarios()
+            cruzador = None
+            if self.corrida.modo == MODO_CRUCE:
+                self._actualizar("inventarios", "Preparando inventarios (la primera vez geocodifica con Nominatim)")
+                cruzador = self._cargar_inventarios()
             for p in self.portales:
                 self._descubrir(p)
             for p in self.portales:
@@ -187,15 +192,19 @@ class Pipeline:
 
     # --- fase 2: anuncio por anuncio ----------------------------------------
 
-    def _procesar_portal(self, portal: dict[str, Any], cruzador: Cruzador) -> None:
+    def _procesar_portal(self, portal: dict[str, Any], cruzador: Cruzador | None) -> None:
+        """Sin ``cruzador`` (modo scraping) sólo se extraen los datos de cada anuncio."""
         slug, limite = portal["slug"], portal.get("limite")
         storage = self._storage(slug)
         est = self.estado["portales"][slug]
-        csv = self.corrida.csv_cruce(slug)
         csv_datos = self.corrida.csv_scraping(slug)
-        csv.parent.mkdir(parents=True, exist_ok=True)
-        dir_capturas = self.corrida.dir_capturas(slug)
-        dir_capturas.mkdir(parents=True, exist_ok=True)
+        if cruzador is None:
+            csv, dir_capturas = csv_datos, None
+        else:
+            csv = self.corrida.csv_cruce(slug)
+            csv.parent.mkdir(parents=True, exist_ok=True)
+            dir_capturas = self.corrida.dir_capturas(slug)
+            dir_capturas.mkdir(parents=True, exist_ok=True)
 
         urls = list(storage.load_url_meta().items())
         if limite:
@@ -205,7 +214,7 @@ class Pipeline:
         # ``fila`` es la posición del anuncio en urls.jsonl: no cambia entre reanudaciones
         pendientes = [(fila, url, meta) for fila, (url, meta) in enumerate(urls, 1) if url not in hechas_urls]
         est.update(objetivo=len(urls), procesados=len(hechas_urls), fallidos=0,
-                   en_inventario=int((hechos.get(COLUMNA_FLAG) == "Sí").sum()) if len(hechos) else 0)
+                   en_inventario=int((hechos[COLUMNA_FLAG] == "Sí").sum()) if COLUMNA_FLAG in hechos else 0)
         self._actualizar("anuncios", f"[{slug}] {len(pendientes)} anuncio(s) por procesar")
         log.info("[%s] %d/%d anuncios ya procesados; quedan %d", slug, est["procesados"], len(urls), len(pendientes))
 
@@ -238,8 +247,11 @@ class Pipeline:
                 self._bloqueos = self._errores = 0
                 # Primero los datos: si el proceso se corta entre ambos, el anuncio se repite al retomar
                 _agregar_fila(csv_datos, registro, COLUMNAS_SCRAPING)
-                _agregar_fila(csv, registro, COLUMNAS_SALIDA)
                 est["procesados"] += 1
+                if cruzador is None:
+                    log.info("[%s] %d/%d listo", slug, est["procesados"], len(urls))
+                    break
+                _agregar_fila(csv, registro, COLUMNAS_SALIDA)
                 est["en_inventario"] += registro[COLUMNA_FLAG] == "Sí"
                 log.info("[%s] %d/%d listo: en_inventario=%s, captura=%s", slug, est["procesados"], len(urls),
                          registro[COLUMNA_FLAG], registro["captura"])
@@ -247,14 +259,19 @@ class Pipeline:
 
         storage.save_checkpoint({"fallidos": fallidos})
         _ordenar_csv(csv_datos)
-        _ordenar_csv(csv)
         self._actualizar(mensaje=f"[{slug}] Portal terminado")
+        if cruzador is None:
+            log.info("[%s] Búsqueda terminada: %d procesados, %d fallidos. Datos: %s", slug, est["procesados"],
+                     len(fallidos), a_host(csv_datos))
+            return
+        _ordenar_csv(csv)
         log.info("[%s] Portal terminado: %d procesados, %d fallidos. Datos: %s | Cruce: %s | Capturas: %s", slug,
                  est["procesados"], len(fallidos), a_host(csv_datos), a_host(csv), a_host(dir_capturas))
 
-    def _procesar_anuncio(self, fila: int, url: str, meta: dict, cruzador: Cruzador,
-                          dir_capturas: Path) -> dict[str, Any]:
-        """Una sola carga de la página: extracción (scraper.parsers), captura y cruce."""
+    def _procesar_anuncio(self, fila: int, url: str, meta: dict, cruzador: Cruzador | None,
+                          dir_capturas: Path | None) -> dict[str, Any]:
+        """Una sola carga de la página: extracción (scraper.parsers), captura y cruce (sólo extracción si
+        no hay ``cruzador``)."""
         session = self._sesion()
         session.random_delay()
         html = session.fetch(url)
@@ -266,6 +283,8 @@ class Pipeline:
         record["source_page"] = meta.get("source_page")
         _normalize_contact_fields(record)
         record["scraped_at"] = datetime.now(timezone.utc).isoformat()
+        if cruzador is None:
+            return {"fila": fila, **record}
 
         nombre = f"{fila:04d}_{record.get('listing_id') or 'sin_id'}.png"
         try:

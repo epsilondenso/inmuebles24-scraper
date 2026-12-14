@@ -183,6 +183,10 @@ Para cada portal (página de inmobiliaria) de [`urls_publicaciones.txt`](urls_pu
 Antes del paso 1 se preparan los inventarios (detección de columnas y geocodificación con Nominatim, como en el
 proyecto de cruce). Todo se puede **detener en cualquier momento y retomar** desde donde se quedó.
 
+La pestaña **Sólo scraping** hace los pasos 1 y 2 sin capturas ni cruce (el equivalente a `main.py discover` +
+`extract`, como en `run2.sh`) sobre una lista de URLs de búsqueda: por defecto
+[`search_urls.txt`](search_urls.txt), y cada CSV se nombra con la misma línea de [`search_list.txt`](search_list.txt).
+
 ### Ejecutar en otra máquina (Windows)
 
 **Requisitos:** [Docker Desktop](https://www.docker.com/products/docker-desktop/) instalado (con WSL 2, la opción
@@ -228,13 +232,21 @@ streamlit run unificado/app.py
     `Estado` (y `lat`/`lon` si existen) se detectan sin importar mayúsculas ni acentos; la URL de Google Maps se
     busca en cualquier columna, igual que en el cruce original. Se guarda una copia en la corrida.
   - *Carpetas de salida*: `scraping`, `capturas` y `cruce`; vacías = en el Escritorio (ver *Resultados*).
-- **Avance**: barra total y una por portal (enlaces descubiertos, procesados, en inventario, fallidos) y el log
+- **Sólo scraping**
+  - *URLs de búsqueda* y *Nombres*: dos `.txt` que se corresponden línea por línea (la línea 7 de las URLs se
+    guarda con el nombre de la línea 7). Si no subes archivos se usan `search_urls.txt` y `search_list.txt` del
+    proyecto (se pueden editar sin reconstruir la imagen). Sin nombres, cada CSV se nombra a partir de su URL; si
+    las cantidades no coinciden, la app lo indica y no inicia.
+  - *Búsquedas a scrapear*: todas por defecto; quita las que no quieras.
+  - *Límite de anuncios por búsqueda*: el mismo para todas; `0` = todos los disponibles.
+  - *Carpeta de salida*: vacía = `<Escritorio>/outputs_cruce_corrida_<AAAAMMDD_HHMMSS>/scraping` (ver *Resultados*).
+- **Avance**: barra total y una por portal o búsqueda (enlaces descubiertos, procesados, en inventario, fallidos) y el log
   en vivo. La página se actualiza sola cada 2 s.
 - **⏹ Detener**: termina el anuncio en curso, guarda y se detiene. **Forzar detención** cierra el proceso y el
   navegador de inmediato (el anuncio en curso se repite al retomar).
-- **Retomar / ver corridas**: elige una corrida, ajusta los límites si quieres (p. ej. pasar de una prueba de 10 a
-  todos) y pulsa *Retomar*. Se saltan los anuncios que ya están en el CSV y se reintentan los fallidos. Aquí también
-  se ve el resultado, el log y se descargan los CSV.
+- **Retomar / ver corridas**: lista las corridas de ambos tipos. Elige una, ajusta los límites si quieres (p. ej.
+  pasar de una prueba de 10 a todos) y pulsa *Retomar*. Se saltan los anuncios que ya están en el CSV y se reintentan
+  los fallidos. Aquí también se ve el resultado, el log y se descargan los CSV.
 
 Sólo corre una corrida a la vez (comparten el navegador).
 
@@ -253,6 +265,9 @@ Por defecto, en el **Escritorio**, en una carpeta por corrida con tres subcarpet
     └── cruce_<portal>.csv       Datos + resultado del cruce + nombre de la captura
 ```
 
+En una corrida de **Sólo scraping** sólo existe `scraping/`, con una subcarpeta por búsqueda nombrada como en
+`search_list.txt` (espacios → `_`): p. ej. `scraping/Nuevo_León/datos_Nuevo_León.csv`.
+
 En *Nueva corrida → Carpetas de salida* se puede elegir otra carpeta para cada una (vacío = la de arriba).
 **Con Docker deben quedar dentro de la carpeta del usuario** (`C:\Users\<usuario>`), porque es lo único del disco
 que ve el contenedor (ver [`unificado/rutas.py`](unificado/rutas.py)); la app rechaza otras rutas al iniciar.
@@ -261,7 +276,7 @@ El control de cada corrida queda en la carpeta del proyecto, `output/unificado/c
 poder listarla y retomarla sin importar dónde estén los resultados:
 
 ```
-corrida.json      Parámetros: portales, límites, inventarios, carpetas de salida
+corrida.json      Parámetros: modo (cruce / scraping), portales o búsquedas, límites, inventarios, carpetas
 estado.json       Avance (lo lee la app)
 corrida.log       Log completo, incluidos los errores que detienen el proceso
 inventarios/      Copia de los inventarios subidos
@@ -297,6 +312,7 @@ Sección `unificado` de [`config.yaml`](config.yaml) (no la tocan `run2.sh` ni `
 | Clave | Uso |
 |---|---|
 | `portals_file` | Archivo con las URLs de los portales (`urls_publicaciones.txt`). |
+| `search_urls_file`, `search_names_file` | Archivos por defecto de *Sólo scraping*: URLs de búsqueda (`search_urls.txt`) y sus nombres, misma línea (`search_list.txt`). |
 | `runs_directory` | Control de las corridas (parámetros, estado, log). Con Docker debe quedar dentro de `output/unificado/` (volumen montado). Los resultados van a las carpetas elegidas en la app. |
 | `cache_directory` | Caché de Nominatim. La primera vez se copia `cruce_i24_inmov/cache/nominatim.json`. |
 | `max_listing_pages` | Páginas máximas por portal (`null` = todas). |
@@ -317,16 +333,17 @@ imagen; por eso las capturas aceptan el aviso de cookies si aparece (si no, tapa
 ├── docker/entrypoint.sh     # Arranque del contenedor: Xvfb + Streamlit
 ├── requirements-unificado.txt
 ├── urls_publicaciones.txt   # Portales (una URL por línea)
+├── search_urls.txt, search_list.txt   # Búsquedas de "Sólo scraping" y sus nombres (también los usa run2.sh)
 ├── launcher/
 │   ├── lanzador.py          # Docker → contenedor → abre la app
 │   └── build_exe.ps1        # Compila el lanzador con PyInstaller
 ├── unificado/
 │   ├── app.py               # App de Streamlit
-│   ├── config.py            # Sección `unificado` de config.yaml y lista de portales
+│   ├── config.py            # Sección `unificado` de config.yaml, lista de portales y de búsquedas
 │   ├── corrida.py           # Corrida: parámetros, estado, bandera DETENER, proceso, carpetas de salida
 │   ├── rutas.py             # Carpetas de salida por defecto (Escritorio) y traducción de rutas en Docker
 │   ├── inventarios.py       # Detección de columnas y armado del Cruzador
-│   ├── pipeline.py          # Descubrimiento + extracción/captura/cruce por anuncio, reanudable
+│   ├── pipeline.py          # Descubrimiento + extracción/captura/cruce por anuncio (o sólo extracción), reanudable
 │   └── worker.py            # Proceso en segundo plano: python -m unificado.worker <corrida>
 ├── scraper/screenshots.py   # Lógica de capturas (antes en scripts/screenshot_listings.py)
 └── cruce_i24_inmov/  # Proyecto de cruce (se importa desde src/)

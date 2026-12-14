@@ -21,6 +21,8 @@ output:
 # Flujo unificado scraper + cruce (unificado/, app de Streamlit)
 unificado:
   portals_file: "urls_publicaciones.txt" # una URL de portal (inmobiliaria) por línea
+  search_urls_file: "search_urls.txt" # pestaña "Sólo scraping": una URL de búsqueda por línea
+  search_names_file: "search_list.txt" # nombre de cada búsqueda (misma línea): nombra su carpeta y su CSV
   runs_directory: "output/unificado/corridas" # una carpeta por corrida
   cache_directory: "output/unificado/cache" # caché de Nominatim (geocodificación de inventarios)
   page_pattern: "{base}-pagina-{page}.html"

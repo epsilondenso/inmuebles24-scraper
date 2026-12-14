@@ -1,5 +1,6 @@
 """App local (Streamlit) del flujo unificado: elegir portales y límites, subir inventarios,
-iniciar/detener/retomar corridas y seguir su avance.
+iniciar/detener/retomar corridas y seguir su avance. La pestaña "Sólo scraping" corre discover + extract
+sobre una lista de URLs de búsqueda, sin capturas ni cruce.
 
 Ejecutar (desde la raíz del proyecto):
     streamlit run unificado/app.py
@@ -14,8 +15,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import streamlit as st  # noqa: E402
 
 from unificado import ROOT  # noqa: E402
-from unificado.config import Portal, cargar_config, leer_portales  # noqa: E402
-from unificado.corrida import FASES_FINALES, Corrida  # noqa: E402
+from unificado.config import Portal, cargar_config, leer_busquedas, leer_portales  # noqa: E402
+from unificado.corrida import MODO_SCRAPING, Corrida  # noqa: E402
 from unificado.rutas import PREFIJO_CARPETA, SUBCARPETAS, en_docker, escritorio, unir  # noqa: E402
 
 REFRESCO_S = 2
@@ -47,6 +48,16 @@ def _limite(valor: int) -> int | None:
     return int(valor) or None
 
 
+def _leer_texto(path: Path) -> str | None:
+    return path.read_text(encoding="utf-8-sig") if path.exists() else None
+
+
+def _etiqueta_fase(corrida: Corrida, fase: str | None) -> str:
+    if fase == "anuncios" and corrida.modo == MODO_SCRAPING:
+        return "Extrayendo datos de los anuncios"
+    return ETIQUETAS_FASE.get(fase, "Sin iniciar")
+
+
 def _cola_log(corrida: Corrida, n: int = LINEAS_LOG) -> str:
     if not corrida.log_path.exists():
         return "(sin log todavía)"
@@ -58,8 +69,8 @@ def _resumen(corrida: Corrida) -> str:
     est = corrida.estado
     portales = est.get("portales", {}).values()
     procesados = sum(p.get("procesados", 0) for p in portales)
-    fase = ETIQUETAS_FASE.get(est.get("fase"), "Sin iniciar")
-    return f"{corrida.id} · {fase} · {procesados} anuncio(s)"
+    modo = "sólo scraping" if corrida.modo == MODO_SCRAPING else "scraping + cruce"
+    return f"{corrida.id} · {modo} · {_etiqueta_fase(corrida, est.get('fase'))} · {procesados} anuncio(s)"
 
 
 # --- avance ------------------------------------------------------------------
@@ -69,7 +80,9 @@ def mostrar_avance(corrida: Corrida, activa: bool) -> None:
     fase = est.get("fase")
     portales = est.get("portales", {})
 
-    st.markdown(f"**Corrida {corrida.id}** — {ETIQUETAS_FASE.get(fase, 'Sin iniciar')}")
+    solo_scraping = corrida.modo == MODO_SCRAPING
+    st.markdown(f"**Corrida {corrida.id}**{' (sólo scraping)' if solo_scraping else ''} — "
+                f"{_etiqueta_fase(corrida, fase)}")
     if est.get("mensaje"):
         st.caption(est["mensaje"])
     if fase == "error":
@@ -95,20 +108,22 @@ def mostrar_avance(corrida: Corrida, activa: bool) -> None:
             else:
                 hechos = p.get("procesados", 0)
                 st.progress(hechos / objetivo if objetivo else 1.0, text=f"{hechos}/{objetivo} anuncios")
-            c1, c2, c3, c4 = st.columns(4)
-            c1.metric("Enlaces descubiertos", p.get("enlaces", 0))
-            c2.metric("Procesados", p.get("procesados", 0))
-            c3.metric("En inventario", p.get("en_inventario", 0))
-            c4.metric("Fallidos", p.get("fallidos", 0))
+            metricas = [("Enlaces descubiertos", "enlaces"), ("Procesados", "procesados"),
+                        ("En inventario", "en_inventario"), ("Fallidos", "fallidos")]
+            if solo_scraping:
+                metricas.pop(2)
+            for col, (etiqueta, clave) in zip(st.columns(4), metricas):
+                col.metric(etiqueta, p.get(clave, 0))
             if not activa:
                 try:
-                    csv = corrida.csv_cruce(slug)
+                    csv = corrida.csv_scraping(slug) if solo_scraping else corrida.csv_cruce(slug)
                 except ValueError as exc:  # la carpeta ya no es accesible (p. ej. otra máquina)
                     st.warning(str(exc))
                     continue
                 if csv.exists():
-                    st.download_button("Descargar CSV del cruce", csv.read_bytes(), file_name=csv.name,
-                                       mime="text/csv", key=f"csv_{corrida.id}_{slug}")
+                    st.download_button(f"Descargar CSV {'de datos' if solo_scraping else 'del cruce'}",
+                                       csv.read_bytes(), file_name=csv.name, mime="text/csv",
+                                       key=f"csv_{corrida.id}_{slug}")
 
     with st.expander("Log", expanded=fase == "error"):
         st.code(_cola_log(corrida), language="log")
@@ -184,6 +199,58 @@ def formulario_nueva() -> None:
         st.rerun()
 
 
+def formulario_scraping() -> None:
+    st.caption("Recorre todas las páginas de resultados de cada URL de búsqueda (discover) y extrae los datos de "
+               "sus anuncios (extract), sin capturas ni cruce. Un CSV por URL, nombrado con la misma línea del "
+               "archivo de nombres.")
+    c1, c2 = st.columns(2)
+    arch_urls = c1.file_uploader("URLs de búsqueda (.txt, una por línea)", type=["txt"], key="busq_urls",
+                                 help=f"Si no subes ninguno se usa `{_ruta_visible(cfg.search_urls_file)}`.")
+    arch_nombres = c2.file_uploader("Nombres (.txt, uno por línea, en el mismo orden)", type=["txt"],
+                                    key="busq_nombres",
+                                    help=f"Si no subes ninguno se usa `{_ruta_visible(cfg.search_names_file)}`. "
+                                         "Sin nombres, cada CSV se nombra a partir de su URL.")
+    texto_urls = arch_urls.getvalue().decode("utf-8-sig") if arch_urls else _leer_texto(cfg.search_urls_file)
+    texto_nombres = (arch_nombres.getvalue().decode("utf-8-sig") if arch_nombres
+                     else _leer_texto(cfg.search_names_file))
+    origen_urls = arch_urls.name if arch_urls else _ruta_visible(cfg.search_urls_file)
+    origen_nombres = (arch_nombres.name if arch_nombres else
+                      _ruta_visible(cfg.search_names_file) if texto_nombres is not None else "(ninguno)")
+    st.caption(f"URLs: `{origen_urls}` · Nombres: `{origen_nombres}`")
+    try:
+        busquedas = leer_busquedas(texto_urls or "", texto_nombres)
+    except ValueError as exc:
+        st.error(str(exc))
+        return
+    if not busquedas:
+        st.warning(f"No hay URLs en `{origen_urls}` (una URL de resultados de Inmuebles24 por línea).")
+        return
+
+    elegidas: list[Portal] = st.multiselect("Búsquedas a scrapear", busquedas, default=busquedas,
+                                            format_func=lambda p: p.slug, key="busq_elegidas")
+    with st.expander(f"Ver URLs ({len(elegidas)})"):
+        st.dataframe([{"nombre": p.slug, "url": p.url} for p in elegidas], hide_index=True)
+    limite = st.number_input("Límite de anuncios por búsqueda (0 = todos los disponibles)", min_value=0, value=0,
+                             step=10, key="busq_limite")
+
+    base = unir(escritorio(), f"{PREFIJO_CARPETA}<fecha_hora>")
+    ayuda = "Deja vacío para usar la carpeta por defecto; cada búsqueda tiene su subcarpeta."
+    if en_docker():
+        ayuda += f" Debe quedar dentro de `{os.environ['HOST_HOME']}`."
+    carpeta = st.text_input("Carpeta de salida", placeholder=unir(base, "scraping"), key="busq_salida")
+    st.caption(ayuda)
+
+    if st.button("▶ Iniciar scraping", type="primary", disabled=not elegidas, key="busq_iniciar"):
+        try:
+            corrida = Corrida.nueva(cfg.runs_directory, [(p, _limite(limite)) for p in elegidas], [],
+                                    {"scraping": carpeta}, modo=MODO_SCRAPING)
+        except ValueError as exc:
+            st.error(str(exc))
+            return
+        corrida.iniciar()
+        st.rerun()
+
+
 def formulario_retomar() -> None:
     corridas = Corrida.listar(cfg.runs_directory)
     if not corridas:
@@ -192,13 +259,22 @@ def formulario_retomar() -> None:
     corrida = st.selectbox("Corrida", corridas, format_func=_resumen)
     params = corrida.parametros
 
-    st.caption("Inventarios: " + ", ".join(Path(r).name for r in params.get("inventarios", [])))
-    st.caption("Puedes cambiar los límites antes de retomar (0 = todos los disponibles).")
     portales = params.get("portales", [])
-    cols = st.columns(len(portales))
-    for col, p in zip(cols, portales):
-        p["limite"] = _limite(col.number_input(p["slug"], min_value=0, value=p.get("limite") or 0, step=10,
-                                               key=f"ret_{corrida.id}_{p['slug']}", help=p["url"]))
+    if corrida.modo == MODO_SCRAPING:
+        st.caption(f"Sólo scraping · {len(portales)} búsqueda(s): " + ", ".join(p["slug"] for p in portales))
+        st.caption("Puedes cambiar el límite antes de retomar (0 = todos los disponibles).")
+        limite = _limite(st.number_input("Límite de anuncios por búsqueda", min_value=0,
+                                         value=portales[0].get("limite") or 0 if portales else 0, step=10,
+                                         key=f"ret_{corrida.id}_limite"))
+        for p in portales:
+            p["limite"] = limite
+    else:
+        st.caption("Inventarios: " + ", ".join(Path(r).name for r in params.get("inventarios", [])))
+        st.caption("Puedes cambiar los límites antes de retomar (0 = todos los disponibles).")
+        cols = st.columns(len(portales))
+        for col, p in zip(cols, portales):
+            p["limite"] = _limite(col.number_input(p["slug"], min_value=0, value=p.get("limite") or 0, step=10,
+                                                   key=f"ret_{corrida.id}_{p['slug']}", help=p["url"]))
 
     if st.button("▶ Retomar corrida", type="primary"):
         corrida.guardar_parametros(params)
@@ -219,8 +295,11 @@ activa = next((c for c in Corrida.listar(cfg.runs_directory) if c.en_ejecucion()
 if activa:
     panel_activo(activa)
 else:
-    tab_nueva, tab_retomar = st.tabs(["Nueva corrida", "Retomar / ver corridas"])
+    tab_nueva, tab_scraping, tab_retomar = st.tabs(["Nueva corrida (scraping + cruce)", "Sólo scraping",
+                                                    "Retomar / ver corridas"])
     with tab_nueva:
         formulario_nueva()
+    with tab_scraping:
+        formulario_scraping()
     with tab_retomar:
         formulario_retomar()
