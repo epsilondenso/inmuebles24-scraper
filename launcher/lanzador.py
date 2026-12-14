@@ -31,6 +31,9 @@ DOCKER = "docker"
 ESPERA_DOCKER_S = 180
 ESPERA_APP_S = 300
 
+# Listas que monta docker-compose.yml (se editan sin reconstruir la imagen)
+LISTAS = ("urls_publicaciones.txt", "search_urls.txt", "search_list.txt")
+
 
 def carpeta_proyecto() -> Path:
     """Carpeta con docker-compose.yml: la del .exe (o del script), o alguna superior."""
@@ -109,10 +112,21 @@ def app_lista() -> bool:
         return False
 
 
+def asegurar_listas(proyecto: Path) -> None:
+    """docker-compose.yml monta estas listas; si una no existe Docker crearía una carpeta en su lugar.
+    ``urls_publicaciones.txt`` no está en git (cada máquina tiene la suya): se crea vacía si falta."""
+    for nombre in LISTAS:
+        lista = proyecto / nombre
+        if not lista.exists():
+            lista.write_text("", encoding="utf-8")
+            print(f"Se creó {lista} vacío (una entrada por línea; edítalo para agregar las tuyas).")
+
+
 def main() -> None:
     print("=== Inmuebles24 · Scraper + cruce ===\n")
     proyecto = carpeta_proyecto()
     asegurar_docker()
+    asegurar_listas(proyecto)
 
     # docker-compose.yml monta la carpeta del usuario para guardar los resultados (por defecto en el Escritorio)
     os.environ["HOST_HOME"] = str(Path.home())

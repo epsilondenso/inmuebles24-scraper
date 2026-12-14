@@ -52,5 +52,8 @@ scraper.log
 build/
 *.spec
 
+# Portales de las inmobiliarias: cada máquina tiene su propia lista
+urls_publicaciones.txt
+
 # Caché de geocodificación: contiene direcciones de los inventarios internos
 cruce_i24_inmov/cache/

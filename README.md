@@ -172,7 +172,7 @@ mover archivos a mano. Se usa desde una app local de Streamlit que corre dentro 
 
 ### Qué hace
 
-Para cada portal (página de inmobiliaria) de [`urls_publicaciones.txt`](urls_publicaciones.txt):
+Para cada portal (página de inmobiliaria) de `urls_publicaciones.txt`:
 
 | Paso | Qué ocurre | Código reutilizado |
 |------|-----------|--------------------|
@@ -226,7 +226,8 @@ streamlit run unificado/app.py
 
 - **Nueva corrida**
   - *Portales a scrapear*: uno o ambos (salen de `urls_publicaciones.txt`; para agregar un portal, agrega su URL en
-    una línea nueva — no hace falta reconstruir la imagen).
+    una línea nueva — no hace falta reconstruir la imagen). Este archivo **no está en git**: cada máquina tiene el
+    suyo (se copia con la carpeta del proyecto). Si no existe, el `.exe` lo crea vacío.
   - *Límite de anuncios por portal*: `0` = todos los disponibles.
   - *Inventarios*: uno o más CSV/Excel. Las columnas `#`, `ID PROP`/`Folio`, `Calle`, `Colonia`, `Municipio`,
     `Estado` (y `lat`/`lon` si existen) se detectan sin importar mayúsculas ni acentos; la URL de Google Maps se
@@ -332,7 +333,7 @@ imagen; por eso las capturas aceptan el aviso de cookies si aparece (si no, tapa
 ├── Dockerfile, docker-compose.yml, .dockerignore
 ├── docker/entrypoint.sh     # Arranque del contenedor: Xvfb + Streamlit
 ├── requirements-unificado.txt
-├── urls_publicaciones.txt   # Portales (una URL por línea)
+├── urls_publicaciones.txt   # Portales (una URL por línea; local, fuera de git)
 ├── search_urls.txt, search_list.txt   # Búsquedas de "Sólo scraping" y sus nombres (también los usa run2.sh)
 ├── launcher/
 │   ├── lanzador.py          # Docker → contenedor → abre la app

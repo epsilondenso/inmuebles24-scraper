@@ -71,7 +71,7 @@ def slug_portal(url: str) -> str:
 def leer_portales(path: Path | str) -> list[Portal]:
     """Una URL por línea; se ignoran líneas vacías y las que empiezan con ``#``."""
     path = Path(path)
-    if not path.exists():
+    if not path.is_file():
         return []
     portales: dict[str, Portal] = {}
     for linea in path.read_text(encoding="utf-8").splitlines():
