@@ -426,6 +426,12 @@ def extract_property_details(html: str, url: str) -> dict[str, Any]:
     return record
 
 
+def listing_page_number(url: str) -> int:
+    """Page number of a listing URL ("...-pagina-3.html" → 3; no suffix → 1)."""
+    m = re.search(r"-pagina-(\d+)\.html", url or "")
+    return int(m.group(1)) if m else 1
+
+
 def build_listing_page_url(base: str, page: int, page_pattern: str) -> str:
     # Cambio: se quita el ".html" final de base para evitar URLs como
     # "...html.html" o "...html-pagina-N.html" (rompían la paginación)

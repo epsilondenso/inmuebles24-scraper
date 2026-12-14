@@ -176,7 +176,7 @@ Para cada portal (página de inmobiliaria) de [`urls_publicaciones.txt`](urls_pu
 
 | Paso | Qué ocurre | Código reutilizado |
 |------|-----------|--------------------|
-| **1. Descubrimiento** | Recorre las páginas del portal y junta los enlaces de todos sus anuncios (o hasta el límite). | `scraper/discover.py` |
+| **1. Descubrimiento** | Recorre las páginas del portal y junta los enlaces de todos sus anuncios (o hasta el límite). Termina en la última página: el sitio redirige las páginas que no existen a la última, y eso se detecta. | `scraper/discover.py` |
 | **2. Por anuncio** | Abre el anuncio **una sola vez** y: extrae sus datos, toma la captura y lo cruza contra los inventarios. Guarda una fila en el CSV del portal. | `scraper/parsers.py`, `scraper/screenshots.py`, `cruce` (`Cruzador`) |
 | **3. Repite** | Sigue con el siguiente anuncio hasta terminar la lista. | |
 
