@@ -3,7 +3,8 @@
 Todo es reanudable:
 
 * El descubrimiento guarda la última página revisada en ``checkpoint.json`` (``scraper.discover``).
-* Cada anuncio terminado es una fila del CSV del portal; al retomar se saltan las URLs que ya están en él.
+* Cada anuncio terminado es una fila del CSV de datos (carpeta ``scraping``) y del CSV del cruce (carpeta
+  ``cruce``); al retomar se saltan las URLs que ya están en el CSV del cruce.
 * Los anuncios que fallan se registran en el log y en ``checkpoint.json`` (``fallidos``) y se reintentan al retomar.
 """
 
@@ -29,11 +30,14 @@ from unificado import ROOT
 from unificado.config import ConfigUnificado
 from unificado.corrida import Corrida
 from unificado.inventarios import cargar_cruzador
+from unificado.rutas import a_host
 
 log = logging.getLogger("unificado")
 
-# Columnas del CSV de cada portal: las del scraper con ``en_inventario`` después de ``location``
-# (igual que la salida del cruce), el detalle del cruce y la captura al final.
+# CSV de datos (carpeta scraping): las columnas del scraper.
+COLUMNAS_SCRAPING = ["fila", *OUTPUT_COLUMNS]
+# CSV del cruce: las del scraper con ``en_inventario`` después de ``location`` (igual que la salida
+# del cruce), el detalle del cruce y la captura al final.
 _pos = OUTPUT_COLUMNS.index("location") + 1
 COLUMNAS_SALIDA = ["fila", *OUTPUT_COLUMNS[:_pos], COLUMNA_FLAG, *OUTPUT_COLUMNS[_pos:], *COLUMNAS_DETALLE,
                    "captura", "captura_recortada"]
@@ -134,7 +138,7 @@ class Pipeline:
         return cargar_cruzador(rutas, NominatimGeocoder(cache))
 
     def _storage(self, slug: str) -> Storage:
-        return Storage(str(self.corrida.dir_portal(slug)), urls_name="urls.jsonl", details_name="detalles.xlsx",
+        return Storage(str(self.corrida.dir_scraping(slug)), urls_name="urls.jsonl", details_name="detalles.xlsx",
                        details_csv_name="detalles.csv", checkpoint_name="checkpoint.json")
 
     # --- fase 1: descubrimiento ---------------------------------------------
@@ -187,7 +191,9 @@ class Pipeline:
         slug, limite = portal["slug"], portal.get("limite")
         storage = self._storage(slug)
         est = self.estado["portales"][slug]
-        csv = self.corrida.csv_portal(slug)
+        csv = self.corrida.csv_cruce(slug)
+        csv_datos = self.corrida.csv_scraping(slug)
+        csv.parent.mkdir(parents=True, exist_ok=True)
         dir_capturas = self.corrida.dir_capturas(slug)
         dir_capturas.mkdir(parents=True, exist_ok=True)
 
@@ -230,7 +236,9 @@ class Pipeline:
                         raise RuntimeError(f"{self._errores} anuncios fallaron seguidos; revisa el log")
                     break
                 self._bloqueos = self._errores = 0
-                _agregar_fila(csv, registro)
+                # Primero los datos: si el proceso se corta entre ambos, el anuncio se repite al retomar
+                _agregar_fila(csv_datos, registro, COLUMNAS_SCRAPING)
+                _agregar_fila(csv, registro, COLUMNAS_SALIDA)
                 est["procesados"] += 1
                 est["en_inventario"] += registro[COLUMNA_FLAG] == "Sí"
                 log.info("[%s] %d/%d listo: en_inventario=%s, captura=%s", slug, est["procesados"], len(urls),
@@ -238,10 +246,11 @@ class Pipeline:
                 break
 
         storage.save_checkpoint({"fallidos": fallidos})
+        _ordenar_csv(csv_datos)
         _ordenar_csv(csv)
         self._actualizar(mensaje=f"[{slug}] Portal terminado")
-        log.info("[%s] Portal terminado: %d procesados, %d fallidos. CSV: %s", slug, est["procesados"],
-                 len(fallidos), csv)
+        log.info("[%s] Portal terminado: %d procesados, %d fallidos. Datos: %s | Cruce: %s | Capturas: %s", slug,
+                 est["procesados"], len(fallidos), a_host(csv_datos), a_host(csv), a_host(dir_capturas))
 
     def _procesar_anuncio(self, fila: int, url: str, meta: dict, cruzador: Cruzador,
                           dir_capturas: Path) -> dict[str, Any]:
@@ -261,7 +270,7 @@ class Pipeline:
         nombre = f"{fila:04d}_{record.get('listing_id') or 'sin_id'}.png"
         try:
             recortada = capture_page(session.page, url, dir_capturas / nombre)
-            captura = f"capturas/{nombre}"
+            captura = nombre
         except Exception as exc:
             log.warning("Anuncio %d: no se pudo tomar la captura (%s)", fila, exc)
             recortada, captura = None, None
@@ -308,8 +317,8 @@ def _con_reintentos(escribir, path: Path) -> None:
     raise PermissionError(f"No se pudo escribir {path}. Ciérralo en Excel y retoma la corrida.")
 
 
-def _agregar_fila(path: Path, registro: dict[str, Any]) -> None:
-    df = pd.DataFrame([registro]).reindex(columns=COLUMNAS_SALIDA)
+def _agregar_fila(path: Path, registro: dict[str, Any], columnas: list[str]) -> None:
+    df = pd.DataFrame([registro]).reindex(columns=columnas)
     nuevo = not path.exists()
     # utf-8-sig (con BOM) sólo al crear el archivo, para que Excel muestre bien los acentos
     _con_reintentos(lambda: df.to_csv(path, mode="a", header=nuevo, index=False,
@@ -317,9 +326,11 @@ def _agregar_fila(path: Path, registro: dict[str, Any]) -> None:
 
 
 def _ordenar_csv(path: Path) -> None:
-    """Los anuncios reintentados se agregan al final; al terminar el portal se ordena por ``fila``."""
+    """Los anuncios reintentados se agregan al final; al terminar el portal se ordena por ``fila``
+    (y se quitan repetidos de un anuncio que se cortó entre la escritura de los dos CSV)."""
     df = _leer_csv(path)
     if df.empty:
         return
+    df = df.drop_duplicates(subset=["url"], keep="last")
     df = df.sort_values("fila", key=lambda s: pd.to_numeric(s, errors="coerce"))
     _con_reintentos(lambda: df.to_csv(path, index=False, encoding="utf-8-sig"), path)

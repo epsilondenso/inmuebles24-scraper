@@ -1,18 +1,23 @@
-"""Carpeta de una corrida: parámetros, estado, log, bandera de detención y proceso en segundo plano.
+"""Una corrida: parámetros, estado, log, bandera de detención, proceso en segundo plano y carpetas de salida.
 
-Estructura (dentro de ``runs_directory``)::
+Control de la corrida (dentro de ``runs_directory``, para poder listarla y retomarla)::
 
     <AAAAMMDD_HHMMSS>/
-      corrida.json          Parámetros: portales, límites, inventarios
+      corrida.json          Parámetros: portales, límites, inventarios, carpetas de salida
       estado.json           Avance que escribe el worker (lo lee la app)
       corrida.log           Log del worker, incluidos los errores que lo detienen
       DETENER               Bandera: si existe, el worker termina tras el anuncio en curso
       inventarios/          Copia de los inventarios subidos (se reusan al retomar)
-      <slug del portal>/
-        urls.jsonl          Enlaces descubiertos (scraper.storage)
-        checkpoint.json     Avance del descubrimiento y anuncios fallidos
-        cruce_<slug>.csv    Una fila por anuncio: datos + columnas del cruce + captura
-        capturas/<fila>_<listing_id>.png
+
+Resultados, en las carpetas elegidas en la app (por defecto
+``<Escritorio>/outputs_cruce_corrida_<AAAAMMDD_HHMMSS>/``, ver ``unificado.rutas``)::
+
+    scraping/<slug>/
+      urls.jsonl            Enlaces descubiertos (scraper.storage)
+      checkpoint.json       Avance del descubrimiento y anuncios fallidos
+      datos_<slug>.csv      Datos extraídos de cada anuncio
+    capturas/<slug>/<fila>_<listing_id>.png
+    cruce/cruce_<slug>.csv  Datos + columnas del cruce + nombre de la captura
 """
 
 import json
@@ -27,6 +32,7 @@ import psutil
 
 from unificado import ROOT
 from unificado.config import Portal
+from unificado.rutas import SUBCARPETAS, a_local, salidas_por_defecto
 
 ARCHIVO_PARAMETROS = "corrida.json"
 ARCHIVO_ESTADO = "estado.json"
@@ -59,9 +65,21 @@ class Corrida:
 
     @classmethod
     def nueva(cls, runs_directory: Path, portales: list[tuple[Portal, int | None]],
-              inventarios: list[tuple[str, bytes]]) -> "Corrida":
-        """Crea la carpeta de la corrida. ``portales``: (portal, límite o None); ``inventarios``: (nombre, contenido)."""
+              inventarios: list[tuple[str, bytes]], salidas: dict[str, str] | None = None) -> "Corrida":
+        """Crea la corrida. ``portales``: (portal, límite o None); ``inventarios``: (nombre, contenido);
+        ``salidas``: carpeta de ``scraping``/``capturas``/``cruce`` (vacía u omitida = por defecto).
+
+        Lanza ``ValueError`` si alguna carpeta de salida no se puede usar; en ese caso no crea nada.
+        """
         corrida_id = datetime.now().strftime("%Y%m%d_%H%M%S")
+        por_defecto = salidas_por_defecto(corrida_id)
+        salidas = {t: ((salidas or {}).get(t) or "").strip().strip('"') or por_defecto[t] for t in SUBCARPETAS}
+        for tipo, ruta in salidas.items():
+            try:
+                a_local(ruta).mkdir(parents=True, exist_ok=True)
+            except OSError as exc:
+                raise ValueError(f"No se puede crear la carpeta de {tipo} {ruta}: {exc}") from exc
+
         corrida = cls(runs_directory / corrida_id)
         dir_inv = corrida.dir / "inventarios"
         dir_inv.mkdir(parents=True, exist_ok=False)
@@ -79,6 +97,7 @@ class Corrida:
             "creada": datetime.now().isoformat(timespec="seconds"),
             "portales": [{"url": p.url, "slug": p.slug, "limite": lim} for p, lim in portales],
             "inventarios": rutas,
+            "salidas": salidas,
         })
         return corrida
 
@@ -117,14 +136,26 @@ class Corrida:
     def rutas_inventarios(self) -> list[Path]:
         return [self.dir / r for r in self.parametros.get("inventarios", [])]
 
-    def dir_portal(self, slug: str) -> Path:
-        return self.dir / slug
+    def salidas(self) -> dict[str, str]:
+        """Carpetas de salida como las escribió el usuario (rutas de su máquina)."""
+        return self.parametros.get("salidas") or {}
 
-    def csv_portal(self, slug: str) -> Path:
-        return self.dir_portal(slug) / f"cruce_{slug}.csv"
+    def salida(self, tipo: str) -> Path:
+        """Carpeta de ``scraping``, ``capturas`` o ``cruce`` para este proceso (traducida si corre en Docker)."""
+        ruta = self.salidas().get(tipo)
+        return a_local(ruta) if ruta else self.dir / tipo
+
+    def dir_scraping(self, slug: str) -> Path:
+        return self.salida("scraping") / slug
+
+    def csv_scraping(self, slug: str) -> Path:
+        return self.dir_scraping(slug) / f"datos_{slug}.csv"
 
     def dir_capturas(self, slug: str) -> Path:
-        return self.dir_portal(slug) / "capturas"
+        return self.salida("capturas") / slug
+
+    def csv_cruce(self, slug: str) -> Path:
+        return self.salida("cruce") / f"cruce_{slug}.csv"
 
     # --- detención ----------------------------------------------------------
 

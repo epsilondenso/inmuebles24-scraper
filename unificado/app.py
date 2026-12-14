@@ -5,6 +5,7 @@ Ejecutar (desde la raíz del proyecto):
     streamlit run unificado/app.py
 """
 
+import os
 import sys
 from pathlib import Path
 
@@ -15,6 +16,7 @@ import streamlit as st  # noqa: E402
 from unificado import ROOT  # noqa: E402
 from unificado.config import Portal, cargar_config, leer_portales  # noqa: E402
 from unificado.corrida import FASES_FINALES, Corrida  # noqa: E402
+from unificado.rutas import PREFIJO_CARPETA, SUBCARPETAS, en_docker, escritorio, unir  # noqa: E402
 
 REFRESCO_S = 2
 LINEAS_LOG = 200
@@ -73,6 +75,10 @@ def mostrar_avance(corrida: Corrida, activa: bool) -> None:
     if fase == "error":
         st.error(f"{est.get('error') or 'Error'}\n\nRevisa el log abajo. La corrida se puede retomar.")
 
+    salidas = corrida.salidas()
+    if salidas:
+        st.caption("  \n".join(f"**{tipo.capitalize()}:** `{salidas[tipo]}`" for tipo in SUBCARPETAS if tipo in salidas))
+
     objetivos = [p.get("objetivo") for p in portales.values()]
     if portales and all(o is not None for o in objetivos):
         total = sum(objetivos)
@@ -95,12 +101,14 @@ def mostrar_avance(corrida: Corrida, activa: bool) -> None:
             c3.metric("En inventario", p.get("en_inventario", 0))
             c4.metric("Fallidos", p.get("fallidos", 0))
             if not activa:
-                csv = corrida.csv_portal(slug)
-                st.caption(f"Resultados: `{_ruta_visible(csv)}` · capturas en "
-                           f"`{_ruta_visible(corrida.dir_capturas(slug))}`")
+                try:
+                    csv = corrida.csv_cruce(slug)
+                except ValueError as exc:  # la carpeta ya no es accesible (p. ej. otra máquina)
+                    st.warning(str(exc))
+                    continue
                 if csv.exists():
-                    st.download_button("Descargar CSV", csv.read_bytes(), file_name=csv.name, mime="text/csv",
-                                       key=f"csv_{corrida.id}_{slug}")
+                    st.download_button("Descargar CSV del cruce", csv.read_bytes(), file_name=csv.name,
+                                       mime="text/csv", key=f"csv_{corrida.id}_{slug}")
 
     with st.expander("Log", expanded=fase == "error"):
         st.code(_cola_log(corrida), language="log")
@@ -156,9 +164,22 @@ def formulario_nueva() -> None:
     st.caption("Se detectan las columnas `#`, `ID PROP`/`Folio`, `Calle`, `Colonia`, `Municipio`, `Estado` "
                "sin importar mayúsculas; la URL de Google Maps se busca en cualquier columna.")
 
+    st.markdown("**Carpetas de salida**")
+    base = unir(escritorio(), f"{PREFIJO_CARPETA}<fecha_hora>")
+    ayuda = "Deja vacío para usar la carpeta por defecto."
+    if en_docker():
+        ayuda += f" Deben quedar dentro de `{os.environ['HOST_HOME']}`."
+    st.caption(ayuda)
+    salidas = {tipo: st.text_input(f"{tipo.capitalize()}", placeholder=unir(base, tipo), key=f"salida_{tipo}")
+               for tipo in SUBCARPETAS}
+
     if st.button("▶ Iniciar corrida", type="primary", disabled=not (elegidos and archivos)):
-        corrida = Corrida.nueva(cfg.runs_directory, [(p, _limite(limites[p.slug])) for p in elegidos],
-                                [(a.name, a.getvalue()) for a in archivos])
+        try:
+            corrida = Corrida.nueva(cfg.runs_directory, [(p, _limite(limites[p.slug])) for p in elegidos],
+                                    [(a.name, a.getvalue()) for a in archivos], salidas)
+        except ValueError as exc:
+            st.error(str(exc))
+            return
         corrida.iniciar()
         st.rerun()
 

@@ -89,6 +89,18 @@ def asegurar_docker() -> None:
           "'Engine running' y vuelve a intentar.")
 
 
+def escritorio() -> str:
+    """Escritorio real del usuario (aunque OneDrive lo haya movido); igual que unificado/rutas.py."""
+    try:
+        import ctypes
+        buf = ctypes.create_unicode_buffer(260)
+        if ctypes.windll.shell32.SHGetFolderPathW(None, 0x10, None, 0, buf) == 0:
+            return buf.value
+    except (AttributeError, OSError):
+        pass
+    return str(Path.home() / "Desktop")
+
+
 def app_lista() -> bool:
     try:
         with urllib.request.urlopen(URL_SALUD, timeout=3) as resp:
@@ -101,6 +113,10 @@ def main() -> None:
     print("=== Inmuebles24 · Scraper + cruce ===\n")
     proyecto = carpeta_proyecto()
     asegurar_docker()
+
+    # docker-compose.yml monta la carpeta del usuario para guardar los resultados (por defecto en el Escritorio)
+    os.environ["HOST_HOME"] = str(Path.home())
+    os.environ["HOST_DESKTOP"] = escritorio()
 
     print("Levantando el contenedor (la primera vez construye la imagen y tarda varios minutos)...\n")
     if subprocess.run([DOCKER, "compose", "up", "-d", "--build"], cwd=proyecto).returncode != 0:
@@ -115,7 +131,7 @@ def main() -> None:
 
     webbrowser.open(URL_APP)
     print(f"\nApp abierta en {URL_APP}")
-    print(f"Resultados en: {proyecto / 'output' / 'unificado' / 'corridas'}")
+    print(f"Resultados: por defecto en {os.environ['HOST_DESKTOP']}\\outputs_cruce_corrida_<fecha_hora>")
     print("\nPresiona Enter para APAGAR la app (si hay una corrida en curso se interrumpe; "
           "se puede retomar después).")
     print("Si cierras esta ventana la app sigue corriendo en segundo plano.")

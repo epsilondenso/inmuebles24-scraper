@@ -227,6 +227,7 @@ streamlit run unificado/app.py
   - *Inventarios*: uno o más CSV/Excel. Las columnas `#`, `ID PROP`/`Folio`, `Calle`, `Colonia`, `Municipio`,
     `Estado` (y `lat`/`lon` si existen) se detectan sin importar mayúsculas ni acentos; la URL de Google Maps se
     busca en cualquier columna, igual que en el cruce original. Se guarda una copia en la corrida.
+  - *Carpetas de salida*: `scraping`, `capturas` y `cruce`; vacías = en el Escritorio (ver *Resultados*).
 - **Avance**: barra total y una por portal (enlaces descubiertos, procesados, en inventario, fallidos) y el log
   en vivo. La página se actualiza sola cada 2 s.
 - **⏹ Detener**: termina el anuncio en curso, guarda y se detiene. **Forzar detención** cierra el proceso y el
@@ -239,28 +240,42 @@ Sólo corre una corrida a la vez (comparten el navegador).
 
 ### Resultados
 
-En `output/unificado/corridas/<AAAAMMDD_HHMMSS>/` (dentro de la carpeta del proyecto, también con Docker):
+Por defecto, en el **Escritorio**, en una carpeta por corrida con tres subcarpetas:
 
 ```
-corrida.json                 Parámetros: portales, límites, inventarios
-estado.json                  Avance (lo lee la app)
-corrida.log                  Log completo, incluidos los errores que detienen el proceso
-inventarios/                 Copia de los inventarios subidos
-<portal>/                    p. ej. inmobiliaria-ejemplo_123456789
-  cruce_<portal>.csv         Una fila por anuncio
-  capturas/0001_<listing_id>.png
-  urls.jsonl, checkpoint.json  Enlaces descubiertos y avance (para retomar)
+<Escritorio>/outputs_cruce_corrida_<AAAAMMDD_HHMMSS>/
+├── scraping/<portal>/           p. ej. inmobiliaria-ejemplo_123456789
+│   ├── datos_<portal>.csv       Datos extraídos de cada anuncio (columnas del scraper)
+│   └── urls.jsonl, checkpoint.json   Enlaces descubiertos y avance (para retomar)
+├── capturas/<portal>/
+│   └── 0001_<listing_id>.png, 0002_...
+└── cruce/
+    └── cruce_<portal>.csv       Datos + resultado del cruce + nombre de la captura
+```
+
+En *Nueva corrida → Carpetas de salida* se puede elegir otra carpeta para cada una (vacío = la de arriba).
+**Con Docker deben quedar dentro de la carpeta del usuario** (`C:\Users\<usuario>`), porque es lo único del disco
+que ve el contenedor (ver [`unificado/rutas.py`](unificado/rutas.py)); la app rechaza otras rutas al iniciar.
+
+El control de cada corrida queda en la carpeta del proyecto, `output/unificado/corridas/<AAAAMMDD_HHMMSS>/`, para
+poder listarla y retomarla sin importar dónde estén los resultados:
+
+```
+corrida.json      Parámetros: portales, límites, inventarios, carpetas de salida
+estado.json       Avance (lo lee la app)
+corrida.log       Log completo, incluidos los errores que detienen el proceso
+inventarios/      Copia de los inventarios subidos
 ```
 
 Columnas de `cruce_<portal>.csv` (UTF-8 con BOM, se abre bien en Excel):
 
 | Columnas | Origen |
 |---|---|
-| `fila` | Número del anuncio en el portal (orden de descubrimiento). Las capturas empiezan con este número: la fila `12` es `capturas/0012_<listing_id>.png`. |
+| `fila` | Número del anuncio en el portal (orden de descubrimiento). Las capturas empiezan con este número: la fila `12` es `0012_<listing_id>.png`. También está en `datos_<portal>.csv`. |
 | `url` … `source_page` | Datos del anuncio, mismas columnas que el scraper (`OUTPUT_COLUMNS`). |
 | `en_inventario` | `Sí`/`No`, justo después de `location`, como en el cruce original. |
 | `inv_regla` … `inv_distancia_m` | Detalle de la coincidencia (ver [README del cruce](cruce_i24_inmov/README.md#columnas-de-salida)). |
-| `captura` | Ruta de la captura relativa a la carpeta del portal. |
+| `captura` | Nombre del archivo de la captura en `capturas/<portal>/`. |
 | `captura_recortada` | `Sí` si se recortó en "Cód. Inmuebles24 / Cómo evitar fraudes"; `No` si se guardó la página completa porque no se encontró la marca. |
 
 > **No dejes el CSV abierto en Excel mientras corre**: Windows bloquea el archivo. El proceso reintenta durante un
@@ -282,7 +297,7 @@ Sección `unificado` de [`config.yaml`](config.yaml) (no la tocan `run2.sh` ni `
 | Clave | Uso |
 |---|---|
 | `portals_file` | Archivo con las URLs de los portales (`urls_publicaciones.txt`). |
-| `runs_directory` | Carpeta de las corridas. Con Docker debe quedar dentro de `output/unificado/` (volumen montado). |
+| `runs_directory` | Control de las corridas (parámetros, estado, log). Con Docker debe quedar dentro de `output/unificado/` (volumen montado). Los resultados van a las carpetas elegidas en la app. |
 | `cache_directory` | Caché de Nominatim. La primera vez se copia `cruce_i24_inmov/cache/nominatim.json`. |
 | `max_listing_pages` | Páginas máximas por portal (`null` = todas). |
 | `listing_pages_per_session`, `details_per_session` | Reinicio del navegador (anti-bot), como en el scraper. |
@@ -308,7 +323,8 @@ imagen; por eso las capturas aceptan el aviso de cookies si aparece (si no, tapa
 ├── unificado/
 │   ├── app.py               # App de Streamlit
 │   ├── config.py            # Sección `unificado` de config.yaml y lista de portales
-│   ├── corrida.py           # Carpeta de corrida: parámetros, estado, bandera DETENER, proceso
+│   ├── corrida.py           # Corrida: parámetros, estado, bandera DETENER, proceso, carpetas de salida
+│   ├── rutas.py             # Carpetas de salida por defecto (Escritorio) y traducción de rutas en Docker
 │   ├── inventarios.py       # Detección de columnas y armado del Cruzador
 │   ├── pipeline.py          # Descubrimiento + extracción/captura/cruce por anuncio, reanudable
 │   └── worker.py            # Proceso en segundo plano: python -m unificado.worker <corrida>
