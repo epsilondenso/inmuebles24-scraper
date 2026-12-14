@@ -314,7 +314,7 @@ Sección `unificado` de [`config.yaml`](config.yaml) (no la tocan `run2.sh` ni `
 | `portals_file` | Archivo con las URLs de los portales (`urls_publicaciones.txt`). |
 | `search_urls_file`, `search_names_file` | Archivos por defecto de *Sólo scraping*: URLs de búsqueda (`search_urls.txt`) y sus nombres, misma línea (`search_list.txt`). |
 | `runs_directory` | Control de las corridas (parámetros, estado, log). Con Docker debe quedar dentro de `output/unificado/` (volumen montado). Los resultados van a las carpetas elegidas en la app. |
-| `cache_directory` | Caché de Nominatim. La primera vez se copia `cruce_i24_inmov/cache/nominatim.json`. |
+| `cache_directory` | Caché de Nominatim. La primera vez se copia `cruce_i24_inmov/cache/nominatim.json` si existe (no está en git porque contiene direcciones de los inventarios; sin ella, la primera preparación de cada inventario geocodifica de cero). |
 | `max_listing_pages` | Páginas máximas por portal (`null` = todas). |
 | `listing_pages_per_session`, `details_per_session` | Reinicio del navegador (anti-bot), como en el scraper. |
 | `max_consecutive_blocks`, `max_consecutive_errors` | Cuándo detener la corrida (ver *Log y errores*). |

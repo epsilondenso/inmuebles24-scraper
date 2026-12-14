@@ -51,3 +51,6 @@ scraper.log
 # Lanzador .exe (PyInstaller)
 build/
 *.spec
+
+# Caché de geocodificación: contiene direcciones de los inventarios internos
+cruce_i24_inmov/cache/

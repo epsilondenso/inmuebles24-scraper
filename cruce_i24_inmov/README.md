@@ -38,7 +38,7 @@ El programa informa en consola el avance de cada etapa (carga, origen de las coo
 geocodificación y del cruce, conteos por regla y resumen final).
 
 > **Tiempo:** la primera corrida geocodifica con Nominatim las direcciones sin coordenadas, a ~1 consulta/s
-> (≈10 min para el inventario interno). Las respuestas se guardan en `cache/nominatim.json`, así que las
+> (≈10 min para el inventario interno). Las respuestas se guardan en `cache/nominatim.json` (fuera de git: contiene direcciones de los inventarios), así que las
 > siguientes corridas tardan segundos. Si se interrumpe, al volver a correr continúa donde se quedó.
 
 ## Columnas de salida
